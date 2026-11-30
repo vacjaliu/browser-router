@@ -183,11 +183,18 @@ class ResolveBrowserActivity : Activity() {
 
                 val finalHost = normalizeHost(Uri.parse(finalUrl).host)
                 val redirected = result.hopCount > 0 && finalHost != null && finalHost != initialHost
-                if (redirected && store.autoPromptAfterResolve && !hasPrompted) {
-                    hasPrompted = true
-                    openChooser(finalUrl)
-                    finish()
-                    return@runOnUiThread
+                if (redirected) {
+                    if (router.tryRouteFallback(finalUrl)) {
+                        hasRouted = true
+                        finish()
+                        return@runOnUiThread
+                    }
+                    if (store.autoPromptAfterResolve && !hasPrompted) {
+                        hasPrompted = true
+                        openChooser(finalUrl)
+                        finish()
+                        return@runOnUiThread
+                    }
                 }
 
                 // Fallback: lazily create WebView for JS-only redirects or in-app browsing.
@@ -303,12 +310,20 @@ class ResolveBrowserActivity : Activity() {
     }
 
     private fun maybeAutoPrompt(url: String) {
-        if (hasRouted || hasPrompted || !store.autoPromptAfterResolve) return
+        if (hasRouted || hasPrompted) return
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return
         val currentHost = normalizeHost(Uri.parse(url).host) ?: return
         if (initialHost != null && currentHost != initialHost) {
-            hasPrompted = true
-            openChooser(url)
+            if (router.tryRouteFallback(url)) {
+                hasRouted = true
+                webView?.stopLoading()
+                finish()
+                return
+            }
+            if (store.autoPromptAfterResolve) {
+                hasPrompted = true
+                openChooser(url)
+            }
         }
     }
 

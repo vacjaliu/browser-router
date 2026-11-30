@@ -30,6 +30,10 @@ abstract class RouterGateway {
 
   Future<void> setAutoPromptAfterResolve(bool value);
 
+  Future<String?> fallbackBrowserId();
+
+  Future<void> setFallbackBrowserId(String? browserId);
+
   Future<bool> openUrl(String? url, String browserId);
 
   Future<void> openDefaultBrowserSettings();

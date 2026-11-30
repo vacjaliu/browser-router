@@ -53,7 +53,7 @@ final class RouterPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate
   private func handleIncoming(_ incoming: URL) {
     guard let url = normalize(incoming) else { return }
 
-    switch LinkRouter.decide(for: url, allowSelf: true) {
+    switch LinkRouter.decide(for: url, allowSelf: true, useFallback: true) {
     case .openBuiltin:
       presentBuiltin(url)
     case .openExternal(let target):
@@ -119,6 +119,11 @@ final class RouterPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate
       result(RuleStore.shared.autoPromptAfterResolve)
     case "setAutoPromptAfterResolve":
       RuleStore.shared.autoPromptAfterResolve = args["value"] as? Bool ?? true
+      result(true)
+    case "getFallbackBrowserId":
+      result(RuleStore.shared.fallbackBrowserId)
+    case "setFallbackBrowserId":
+      RuleStore.shared.fallbackBrowserId = args["browserId"] as? String
       result(true)
     case "openUrl":
       let id = args["browserId"] as? String ?? ""

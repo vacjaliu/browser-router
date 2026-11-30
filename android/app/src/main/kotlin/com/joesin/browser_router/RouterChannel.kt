@@ -65,6 +65,11 @@ class RouterChannel(
                     store.autoPromptAfterResolve = call.argument<Boolean>("value") ?: true
                     result.success(true)
                 }
+                "getFallbackBrowserId" -> result.success(store.fallbackBrowserId)
+                "setFallbackBrowserId" -> {
+                    store.fallbackBrowserId = call.argument<String>("browserId")
+                    result.success(true)
+                }
                 "openDefaultBrowserSettings" -> {
                     openDefaultBrowserSettings(); result.success(true)
                 }

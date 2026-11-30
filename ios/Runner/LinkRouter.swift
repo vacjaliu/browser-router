@@ -9,17 +9,29 @@ enum RouteDecision {
 
 /// Pure routing decision helper shared by `RouterPlugin` and `InAppBrowserViewController`.
 enum LinkRouter {
-  static func decide(for url: URL, allowSelf: Bool) -> RouteDecision {
+  static func decide(for url: URL, allowSelf: Bool, useFallback: Bool = false) -> RouteDecision {
     let scheme = url.scheme?.lowercased()
     guard scheme == "http" || scheme == "https" else { return .unmatched }
-    guard let rule = RuleStore.shared.match(url),
-          let id = rule["browserId"] as? String else {
+    if let rule = RuleStore.shared.match(url),
+       let id = rule["browserId"] as? String {
+      if BrowserCatalog.isBuiltin(id) {
+        return allowSelf ? .openBuiltin : .unmatched
+      }
+      if let def = BrowserCatalog.find(id),
+         def.isInstalled,
+         let target = def.targetURL(for: url) {
+        return .openExternal(target)
+      }
       return .unmatched
     }
-    if BrowserCatalog.isBuiltin(id) {
-      return allowSelf ? .openBuiltin : .unmatched
-    }
-    guard let def = BrowserCatalog.find(id),
+    return useFallback ? decideFallback(for: url) : .unmatched
+  }
+
+  static func decideFallback(for url: URL) -> RouteDecision {
+    let scheme = url.scheme?.lowercased()
+    guard scheme == "http" || scheme == "https" else { return .unmatched }
+    guard let id = RuleStore.shared.fallbackBrowserId,
+          let def = BrowserCatalog.find(id),
           def.isInstalled,
           let target = def.targetURL(for: url) else {
       return .unmatched

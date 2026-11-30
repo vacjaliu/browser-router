@@ -83,6 +83,14 @@ class MethodChannelRouterGateway implements RouterGateway {
       _channel.invokeMethod('setAutoPromptAfterResolve', {'value': value});
 
   @override
+  Future<String?> fallbackBrowserId() =>
+      _channel.invokeMethod<String>('getFallbackBrowserId');
+
+  @override
+  Future<void> setFallbackBrowserId(String? browserId) =>
+      _channel.invokeMethod('setFallbackBrowserId', {'browserId': browserId});
+
+  @override
   Future<bool> openUrl(String? url, String browserId) async =>
       await _channel
           .invokeMethod<bool>('openUrl', {'url': url, 'browserId': browserId}) ??

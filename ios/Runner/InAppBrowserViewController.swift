@@ -139,14 +139,15 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
         if result.hopCount > 0,
            let finalHost = finalHost,
            let initialHost = self.initialHost,
-           finalHost != initialHost,
-           RuleStore.shared.autoPromptAfterResolve,
-           !self.hasPrompted {
-          self.hasPrompted = true
-          self.dismiss(animated: true) { [onRequestChooser = self.onRequestChooser] in
-            onRequestChooser?(finalURL)
+           finalHost != initialHost {
+          if self.tryRouteFallback(finalURL) { return }
+          if RuleStore.shared.autoPromptAfterResolve, !self.hasPrompted {
+            self.hasPrompted = true
+            self.dismiss(animated: true) { [onRequestChooser = self.onRequestChooser] in
+              onRequestChooser?(finalURL)
+            }
+            return
           }
-          return
         }
         self.webView.load(URLRequest(url: finalURL))
       }
@@ -193,11 +194,30 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
     return true
   }
 
+  private func tryRouteFallback(_ url: URL) -> Bool {
+    if hasRouted { return true }
+    guard case .openExternal(let target) = LinkRouter.decideFallback(for: url) else {
+      return false
+    }
+    hasRouted = true
+    webView.stopLoading()
+    UIApplication.shared.open(target, options: [:]) { [weak self] ok in
+      if ok {
+        self?.dismiss(animated: false)
+      } else {
+        self?.hasRouted = false
+      }
+    }
+    return true
+  }
+
   private func maybeAutoPrompt(_ url: URL) {
-    guard !hasRouted, !hasPrompted, RuleStore.shared.autoPromptAfterResolve else { return }
+    guard !hasRouted, !hasPrompted else { return }
     guard let currentHost = InAppBrowserViewController.normalizeHost(url.host),
           let initialHost = initialHost,
           currentHost != initialHost else { return }
+    if tryRouteFallback(url) { return }
+    guard RuleStore.shared.autoPromptAfterResolve else { return }
     hasPrompted = true
     dismiss(animated: true) { [onRequestChooser] in
       onRequestChooser?(url)

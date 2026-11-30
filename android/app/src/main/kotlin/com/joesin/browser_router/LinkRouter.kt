@@ -19,13 +19,24 @@ class LinkRouter(
      *                  Set to `false` inside [ResolveBrowserActivity] to prevent self-loops.
      * @return `true` if a matching browser was launched.
      */
-    fun tryRoute(url: String, allowSelf: Boolean): Boolean {
+    fun tryRoute(url: String, allowSelf: Boolean, useFallback: Boolean = false): Boolean {
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false
-        val rule = store.match(url) ?: return false
-        val target = rule.optString("browserId")
-        if (target.isEmpty()) return false
-        if (!allowSelf && target == RuleStore.SELF_BROWSER_ID) return false
-        return resolver.isInstalled(target) && resolver.open(url, target)
+        val rule = store.match(url)
+        if (rule != null) {
+            val target = rule.optString("browserId")
+            if (target.isNotEmpty() && (allowSelf || target != RuleStore.SELF_BROWSER_ID)) {
+                if (resolver.isInstalled(target) && resolver.open(url, target)) return true
+            }
+            return false
+        }
+        return if (useFallback) tryRouteFallback(url) else false
+    }
+
+    /** Launches the configured fallback real browser (if any and installed). */
+    fun tryRouteFallback(url: String): Boolean {
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false
+        val fallback = store.fallbackBrowserId ?: return false
+        return resolver.isInstalled(fallback) && resolver.open(url, fallback)
     }
 
     /** Returns `true` if [url] matches a rule targeting the built-in resolver itself. */

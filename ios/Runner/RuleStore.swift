@@ -14,6 +14,7 @@ final class RuleStore {
   private let rulesKey = "rules"
   private let customBrowsersKey = "customBrowsers"
   private let autoPromptKey = "auto_prompt_after_resolve"
+  private let fallbackBrowserKey = "fallback_browser_id"
 
   var rulesJson: String {
     get { defaults.string(forKey: rulesKey) ?? "[]" }
@@ -31,6 +32,23 @@ final class RuleStore {
       return defaults.bool(forKey: autoPromptKey)
     }
     set { defaults.set(newValue, forKey: autoPromptKey) }
+  }
+
+  /// Optional real browser ID used when no domain rule matches. Nil = show chooser.
+  var fallbackBrowserId: String? {
+    get {
+      guard let raw = defaults.string(forKey: fallbackBrowserKey),
+            !raw.isEmpty,
+            !BrowserCatalog.isBuiltin(raw) else { return nil }
+      return raw
+    }
+    set {
+      if let v = newValue, !v.isEmpty, !BrowserCatalog.isBuiltin(v) {
+        defaults.set(v, forKey: fallbackBrowserKey)
+      } else {
+        defaults.removeObject(forKey: fallbackBrowserKey)
+      }
+    }
   }
 
   func rules() -> [[String: Any]] {

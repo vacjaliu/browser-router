@@ -14,6 +14,7 @@ class AppState extends ChangeNotifier {
   List<Rule> rules = [];
   List<CustomBrowser> customBrowsers = [];
   bool autoPromptAfterResolve = true;
+  String? fallbackBrowserId;
   bool loading = true;
 
   Future<void> load() async {
@@ -23,12 +24,14 @@ class AppState extends ChangeNotifier {
       gateway.rules(),
       gateway.customBrowsers(),
       gateway.autoPromptAfterResolve(),
+      gateway.fallbackBrowserId(),
     ]);
     info = results[0] as PlatformInfo;
     browsers = results[1] as List<BrowserInfo>;
     rules = results[2] as List<Rule>;
     customBrowsers = results[3] as List<CustomBrowser>;
     autoPromptAfterResolve = results[4] as bool;
+    fallbackBrowserId = results[5] as String?;
     loading = false;
     notifyListeners();
   }
@@ -38,6 +41,7 @@ class AppState extends ChangeNotifier {
     info = await gateway.platformInfo();
     browsers = await gateway.browsers();
     rules = await gateway.rules();
+    fallbackBrowserId = await gateway.fallbackBrowserId();
     notifyListeners();
   }
 
@@ -46,6 +50,19 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await gateway.setAutoPromptAfterResolve(value);
   }
+
+  Future<void> setFallbackBrowserId(String? id) async {
+    fallbackBrowserId = id;
+    notifyListeners();
+    await gateway.setFallbackBrowserId(id);
+  }
+
+  /// Real browsers eligible to act as fallback (excludes built-in resolver to prevent loops).
+  List<BrowserInfo> get fallbackCandidates =>
+      browsers.where((b) => b.kind != BrowserKind.builtin).toList();
+
+  BrowserInfo? get fallbackBrowser =>
+      fallbackBrowserId == null ? null : browserById(fallbackBrowserId!);
 
   BrowserInfo? browserById(String id) {
     for (final b in browsers) {

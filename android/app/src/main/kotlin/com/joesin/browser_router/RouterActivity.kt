@@ -28,7 +28,7 @@ class RouterActivity : Activity() {
             return
         }
 
-        if (LinkRouter(this).tryRoute(url, allowSelf = true)) return
+        if (LinkRouter(this).tryRoute(url, allowSelf = true, useFallback = true)) return
 
         startActivity(
             Intent(this, ChooserActivity::class.java)

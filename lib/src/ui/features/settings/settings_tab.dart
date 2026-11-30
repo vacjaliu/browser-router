@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
+import '../../widgets/browser_avatar.dart';
 import '../../widgets/ui_kit.dart';
 import 'default_browser_card.dart';
 
@@ -56,11 +57,66 @@ class SettingsTab extends StatelessWidget {
     ]);
   }
 
+  Future<void> _pickFallback(BuildContext context) async {
+    final candidates = state.fallbackCandidates;
+    final current = state.fallbackBrowserId;
+    final selected = await showModalBottomSheet<String?>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 12),
+              child: Text(
+                '选择兜底浏览器',
+                style: Theme.of(ctx)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              leading: const IconBadge(icon: Icons.touch_app_outlined, size: 38),
+              title: const Text('每次弹出选择面板'),
+              subtitle: const Text('不设兜底，未命中规则时手动选择'),
+              trailing: current == null
+                  ? Icon(Icons.check_rounded,
+                      color: Theme.of(ctx).colorScheme.primary)
+                  : null,
+              onTap: () => Navigator.pop(ctx, ''),
+            ),
+            for (final b in candidates)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                leading: BrowserAvatar(browser: b, size: 38),
+                title: Text(b.name),
+                trailing: current == b.id
+                    ? Icon(Icons.check_rounded,
+                        color: Theme.of(ctx).colorScheme.primary)
+                    : null,
+                onTap: () => Navigator.pop(ctx, b.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await state.setFallbackBrowserId(selected.isEmpty ? null : selected);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final info = state.info;
     final isIOS = info?.isIOS ?? false;
+    final fallback = state.fallbackBrowser;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
@@ -71,40 +127,82 @@ class SettingsTab extends StatelessWidget {
           onOpenSettings: state.gateway.openDefaultBrowserSettings,
         ),
         const SizedBox(height: 22),
-        const SectionHeader(title: '内置解析跳转'),
+        const SectionHeader(title: '路由行为'),
         SurfaceCard(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                const IconBadge(icon: Icons.alt_route_rounded),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            children: [
+              InkWell(
+                onTap: () => _pickFallback(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
                     children: [
-                      Text(
-                        '解析后未命中规则时自动弹出选择',
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '短链跳转到新域名但无规则时，自动弹出浏览器选择面板',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      fallback != null
+                          ? BrowserAvatar(browser: fallback, size: 38)
+                          : const IconBadge(icon: Icons.open_in_browser_rounded),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '兜底浏览器',
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              fallback != null
+                                  ? '未命中规则（含短链解析后）时自动用 ${fallback.name} 打开'
+                                  : '未设置（未命中规则时弹出选择面板）',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      StatusPill(label: fallback?.name ?? '每次询问'),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Switch.adaptive(
-                  value: state.autoPromptAfterResolve,
-                  onChanged: state.setAutoPromptAfterResolve,
+              ),
+              const CardDivider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    const IconBadge(icon: Icons.alt_route_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '解析后未命中规则时自动弹出选择',
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '仅在未设置兜底浏览器时生效',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch.adaptive(
+                      value: state.autoPromptAfterResolve,
+                      onChanged: state.setAutoPromptAfterResolve,
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 22),

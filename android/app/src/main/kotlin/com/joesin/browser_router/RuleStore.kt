@@ -35,6 +35,14 @@ class RuleStore(context: Context) {
             prefs.edit().putBoolean(KEY_AUTO_PROMPT, value).apply()
         }
 
+    /** Optional real browser ID used when no domain rule matches. Null = show chooser. */
+    var fallbackBrowserId: String?
+        get() = prefs.getString(KEY_FALLBACK_BROWSER, null)?.takeIf { it.isNotBlank() && it != SELF_BROWSER_ID }
+        set(value) {
+            val clean = value?.takeIf { it.isNotBlank() && it != SELF_BROWSER_ID }
+            prefs.edit().putString(KEY_FALLBACK_BROWSER, clean).apply()
+        }
+
     fun rules(): List<JSONObject> {
         val arr = try { JSONArray(rulesJson()) } catch (_: Exception) { JSONArray() }
         return (0 until arr.length()).map { arr.getJSONObject(it) }
@@ -54,6 +62,7 @@ class RuleStore(context: Context) {
         const val SELF_BROWSER_ID = "browser_router:self"
         private const val KEY_RULES = "rules"
         private const val KEY_AUTO_PROMPT = "auto_prompt_after_resolve"
+        private const val KEY_FALLBACK_BROWSER = "fallback_browser_id"
 
         fun matches(rawPattern: String, host: String, path: String): Boolean {
             val pattern = rawPattern.trim().lowercase()

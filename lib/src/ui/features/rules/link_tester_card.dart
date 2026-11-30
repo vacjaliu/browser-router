@@ -43,11 +43,14 @@ class _LinkTesterCardState extends State<LinkTesterCard> {
     }
     final rule = await widget.state.gateway.matchRule(url);
     if (!mounted) return;
+    final fallback = widget.state.fallbackBrowser;
     setState(() {
-      _matched = rule != null;
-      _result = rule == null
-          ? '没有匹配的规则 → 将弹出浏览器选择'
-          : '匹配「${rule.pattern}」→ ${widget.state.browserName(rule)}';
+      _matched = rule != null || fallback != null;
+      _result = rule != null
+          ? '匹配「${rule.pattern}」→ ${widget.state.browserName(rule)}'
+          : fallback != null
+              ? '未命中规则 → 将使用兜底浏览器：${fallback.name}'
+              : '没有匹配的规则 → 将弹出浏览器选择';
     });
   }
 

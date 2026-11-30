@@ -27,6 +27,7 @@ class FakeRouterGateway implements RouterGateway {
   List<Rule> storedRules;
   List<CustomBrowser> storedCustom = [];
   bool autoPrompt = true;
+  String? fallbackId;
   final List<(String?, String)> opened = [];
   final _incoming = StreamController<String>.broadcast();
 
@@ -93,6 +94,14 @@ class FakeRouterGateway implements RouterGateway {
   @override
   Future<void> setAutoPromptAfterResolve(bool value) async {
     autoPrompt = value;
+  }
+
+  @override
+  Future<String?> fallbackBrowserId() async => fallbackId;
+
+  @override
+  Future<void> setFallbackBrowserId(String? browserId) async {
+    fallbackId = browserId;
   }
 
   @override
@@ -194,6 +203,15 @@ void main() {
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(gateway.autoPrompt, isFalse);
+
+    // Pick a fallback real browser (builtin resolver must not appear as an option)
+    await tester.tap(find.text('兜底浏览器'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择兜底浏览器'), findsOneWidget);
+    expect(find.text('内置解析跳转'), findsNothing);
+    await tester.tap(find.text('Chrome').last);
+    await tester.pumpAndSettle();
+    expect(gateway.fallbackId, 'com.android.chrome');
 
     await tester.scrollUntilVisible(
       find.text('导出规则'),
