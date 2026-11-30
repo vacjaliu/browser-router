@@ -13,6 +13,7 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
   private var initialHost: String?
   private var hasRouted = false
   private var hasPrompted = false
+  private var activeResolver: RedirectResolver?
   private let onRequestChooser: ((URL) -> Void)?
 
   init(url: URL?, onRequestChooser: ((URL) -> Void)? = nil) {
@@ -111,8 +112,42 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
     hasRouted = false
     hasPrompted = false
     initialHost = InAppBrowserViewController.normalizeHost(url.host)
-    addressField.text = url.absoluteString
-    webView.load(URLRequest(url: url))
+    addressField.text = "正在解析 \(initialHost ?? url.absoluteString)…"
+    progress.isHidden = false
+    progress.setProgress(0.25, animated: true)
+
+    let resolver = RedirectResolver()
+    activeResolver = resolver
+    resolver.resolve(
+      initialURL: url,
+      onHop: { [weak self] hopURL in
+        guard let self = self else { return true }
+        self.addressField.text = hopURL.absoluteString
+        return self.tryRoute(hopURL)
+      },
+      completion: { [weak self] result in
+        guard let self = self, !self.hasRouted else { return }
+        self.activeResolver = nil
+        let finalURL = result.finalURL
+        self.addressField.text = finalURL.absoluteString
+        if self.tryRoute(finalURL) { return }
+
+        let finalHost = InAppBrowserViewController.normalizeHost(finalURL.host)
+        if result.hopCount > 0,
+           let finalHost = finalHost,
+           let initialHost = self.initialHost,
+           finalHost != initialHost,
+           RuleStore.shared.autoPromptAfterResolve,
+           !self.hasPrompted {
+          self.hasPrompted = true
+          self.dismiss(animated: true) { [onRequestChooser = self.onRequestChooser] in
+            onRequestChooser?(finalURL)
+          }
+          return
+        }
+        self.webView.load(URLRequest(url: finalURL))
+      }
+    )
   }
 
   // MARK: - Redirect resolution & routing

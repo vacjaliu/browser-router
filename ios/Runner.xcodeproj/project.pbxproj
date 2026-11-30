@@ -16,6 +16,7 @@
 		4B6E0AA2075477D4836AD4C7 /* RouterPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0A661312F48071D58757A0 /* RouterPlugin.swift */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		934AEA2FE79DE7665659FAF5 /* RedirectResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4605F0B1F65B82E6B9FBF1FF /* RedirectResolver.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -52,6 +53,7 @@
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		4605F0B1F65B82E6B9FBF1FF /* RedirectResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RedirectResolver.swift; sourceTree = "<group>"; };
 		6F20E62D68AAF5E39F9D44F1 /* InAppBrowserViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InAppBrowserViewController.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 				6F20E62D68AAF5E39F9D44F1 /* InAppBrowserViewController.swift */,
 				E2E8E1E175189BDB757E3A60 /* Runner.entitlements */,
 				EC083DA55534C69A9293677D /* LinkRouter.swift */,
+				4605F0B1F65B82E6B9FBF1FF /* RedirectResolver.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -296,6 +299,7 @@
 				266B703EE28E1E3381BE5FFF /* BrowserCatalog.swift in Sources */,
 				28F3285A99D8A8932A86F0CC /* InAppBrowserViewController.swift in Sources */,
 				C834EC9D9FF0EED7D239A2A9 /* LinkRouter.swift in Sources */,
+				934AEA2FE79DE7665659FAF5 /* RedirectResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

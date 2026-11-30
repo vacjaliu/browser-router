@@ -19,17 +19,21 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import java.util.concurrent.Executors
 
 /**
- * Built-in browser used to resolve redirect / short-link pages (e.g. t.co, bit.ly, etc.).
+ * Built-in redirect resolver & fallback WebView browser.
  *
- * As the page navigates (HTTP 301/302, HTML meta refresh, or JS location redirects),
- * every new URL is checked against [RuleStore]:
- * - If a rule matches a target browser other than [RuleStore.SELF_BROWSER_ID], it
- *   immediately launches that browser and closes this activity.
- * - If the page finishes loading on a different host without matching any rule and
- *   [RuleStore.autoPromptAfterResolve] is enabled, it opens [ChooserActivity] with
- *   the resolved final URL so the user can pick a browser (and optionally save a rule).
+ * Resolution pipeline:
+ * 1. First probes HTTP 301/302/303/307/308 redirects (and HTML meta-refresh /
+ *    simple JS location redirects) via [RedirectResolver] on a background thread.
+ *    - If any hop matches a rule for another browser, launches it immediately.
+ *    - If resolution finishes on a new URL with no matching rule and
+ *      [RuleStore.autoPromptAfterResolve] is enabled, opens [ChooserActivity]
+ *      directly with that resolved URL and finishes.
+ * 2. Only if HTTP probing did not redirect (e.g. complex JS / login wall) or
+ *    auto-prompt is disabled does it load the page in the embedded [WebView],
+ *    continuing to watch every navigation against [LinkRouter].
  */
 class ResolveBrowserActivity : Activity() {
     private lateinit var webView: WebView
@@ -38,9 +42,11 @@ class ResolveBrowserActivity : Activity() {
     private lateinit var store: RuleStore
     private lateinit var router: LinkRouter
 
+    private val executor = Executors.newSingleThreadExecutor()
     private var initialHost: String? = null
-    private var hasRouted = false
+    @Volatile private var hasRouted = false
     private var hasPrompted = false
+    private var destroyed = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,22 +75,22 @@ class ResolveBrowserActivity : Activity() {
             val padH = dp(12)
             val padV = dp(8)
             setPadding(padH, padV, padH, padV)
-            setBackgroundColor(0xFFF5F6FA.toInt())
+            setBackgroundColor(0xFFF5F7FA.toInt())
         }
 
         urlLabel = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(0xFF1F2328.toInt())
+            setTextColor(0xFF0F172A.toInt())
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            text = "正在解析链接…"
+            text = "正在解析跳转链接…"
         }
         topBar.addView(urlLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val chooseBtn = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "选浏览器"
             isAllCaps = false
-            setTextColor(0xFF3D5AFE.toInt())
+            setTextColor(0xFF2563EB.toInt())
             setOnClickListener {
                 val current = webView.url ?: intent.getStringExtra(EXTRA_URL)
                 if (!current.isNullOrBlank()) openChooser(current)
@@ -95,14 +101,14 @@ class ResolveBrowserActivity : Activity() {
         val closeBtn = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "关闭"
             isAllCaps = false
-            setTextColor(0xFF57606A.toInt())
+            setTextColor(0xFF64748B.toInt())
             setOnClickListener { finish() }
         }
         topBar.addView(closeBtn)
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = 0
+            isIndeterminate = true
         }
 
         webView = WebView(this).apply {
@@ -113,6 +119,7 @@ class ResolveBrowserActivity : Activity() {
             settings.loadWithOverviewMode = true
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    progressBar.isIndeterminate = false
                     progressBar.progress = newProgress
                     progressBar.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
                 }
@@ -135,14 +142,14 @@ class ResolveBrowserActivity : Activity() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (url != null) {
                         updateUrlLabel(url)
-                        tryRoute(url)
+                        tryRouteOnUi(url)
                     }
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     if (url != null) {
                         updateUrlLabel(url)
-                        tryRoute(url)
+                        tryRouteOnUi(url)
                     }
                 }
 
@@ -150,7 +157,7 @@ class ResolveBrowserActivity : Activity() {
                     progressBar.visibility = View.GONE
                     val finalUrl = url ?: view?.url ?: return
                     updateUrlLabel(finalUrl)
-                    if (tryRoute(finalUrl)) return
+                    if (tryRouteOnUi(finalUrl)) return
                     maybeAutoPrompt(finalUrl)
                 }
             }
@@ -171,16 +178,16 @@ class ResolveBrowserActivity : Activity() {
         ))
         setContentView(root)
 
-        loadInitial(intent)
+        startResolve(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        loadInitial(intent)
+        startResolve(intent)
     }
 
-    private fun loadInitial(intent: Intent) {
+    private fun startResolve(intent: Intent) {
         val url = intent.getStringExtra(EXTRA_URL)
         if (url.isNullOrBlank()) {
             finish()
@@ -189,8 +196,45 @@ class ResolveBrowserActivity : Activity() {
         hasRouted = false
         hasPrompted = false
         initialHost = normalizeHost(Uri.parse(url).host)
-        updateUrlLabel(url)
-        webView.loadUrl(url)
+        urlLabel.text = "正在解析 ${initialHost ?: url}…"
+        progressBar.visibility = View.VISIBLE
+        progressBar.isIndeterminate = true
+
+        executor.execute {
+            val result = RedirectResolver.resolve(url) { hopUrl ->
+                if (destroyed) return@resolve true
+                runOnUiThread { if (!destroyed) updateUrlLabel(hopUrl) }
+                if (router.tryRoute(hopUrl, allowSelf = false)) {
+                    hasRouted = true
+                    runOnUiThread {
+                        if (!destroyed) finish()
+                    }
+                    return@resolve true
+                }
+                false
+            }
+            if (destroyed || result.routedEarly || hasRouted) return@execute
+
+            runOnUiThread {
+                if (destroyed || hasRouted) return@runOnUiThread
+                val finalUrl = result.finalUrl
+                updateUrlLabel(finalUrl)
+                if (tryRouteOnUi(finalUrl)) return@runOnUiThread
+
+                val finalHost = normalizeHost(Uri.parse(finalUrl).host)
+                val redirected = result.hopCount > 0 && finalHost != null && finalHost != initialHost
+                if (redirected && store.autoPromptAfterResolve && !hasPrompted) {
+                    hasPrompted = true
+                    openChooser(finalUrl)
+                    finish()
+                    return@runOnUiThread
+                }
+
+                // Fallback: render in WebView (handles JS-only redirects or in-app browsing).
+                progressBar.isIndeterminate = false
+                webView.loadUrl(finalUrl)
+            }
+        }
     }
 
     private fun handleNavigation(uri: Uri): Boolean {
@@ -198,9 +242,8 @@ class ResolveBrowserActivity : Activity() {
         val url = uri.toString()
         if (scheme == "http" || scheme == "https") {
             updateUrlLabel(url)
-            return tryRoute(url)
+            return tryRouteOnUi(url)
         }
-        // Handle Android intent:// URIs gracefully by inspecting their fallback URL.
         if (scheme == "intent") {
             val fallback = try {
                 Intent.parseUri(url, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")
@@ -210,17 +253,16 @@ class ResolveBrowserActivity : Activity() {
             if (!fallback.isNullOrBlank() &&
                 (fallback.startsWith("http://", true) || fallback.startsWith("https://", true))
             ) {
-                if (!tryRoute(fallback)) {
+                if (!tryRouteOnUi(fallback)) {
                     webView.loadUrl(fallback)
                 }
             }
             return true
         }
-        // Swallow unknown custom schemes so WebView doesn't replace the page with ERR_UNKNOWN_URL_SCHEME.
         return true
     }
 
-    private fun tryRoute(url: String): Boolean {
+    private fun tryRouteOnUi(url: String): Boolean {
         if (hasRouted) return true
         if (router.tryRoute(url, allowSelf = false)) {
             hasRouted = true
@@ -270,6 +312,8 @@ class ResolveBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        executor.shutdownNow()
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
