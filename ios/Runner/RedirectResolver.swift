@@ -3,13 +3,15 @@ import Foundation
 /// Resolves HTTP 301/302/303/307/308 redirects (plus HTML meta-refresh and simple
 /// JS location redirects) over plain HTTP before falling back to WKWebView.
 final class RedirectResolver: NSObject, URLSessionTaskDelegate {
+  enum HopAction { case routed, `continue`, stop }
+
   struct Result {
     let finalURL: URL
     let hopCount: Int
   }
 
   private static let maxHops = 10
-  private static let timeout: TimeInterval = 6
+  private static let timeout: TimeInterval = 4
   private static let userAgent =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
@@ -33,7 +35,7 @@ final class RedirectResolver: NSObject, URLSessionTaskDelegate {
 
   func resolve(
     initialURL: URL,
-    onHop: @escaping (URL) -> Bool,
+    onHop: @escaping (URL) -> HopAction,
     completion: @escaping (Result) -> Void
   ) {
     var visited: Set<String> = [initialURL.absoluteString]
@@ -44,7 +46,7 @@ final class RedirectResolver: NSObject, URLSessionTaskDelegate {
     current: URL,
     hops: Int,
     visited: inout Set<String>,
-    onHop: @escaping (URL) -> Bool,
+    onHop: @escaping (URL) -> HopAction,
     completion: @escaping (Result) -> Void
   ) {
     guard hops < Self.maxHops else {
@@ -85,18 +87,21 @@ final class RedirectResolver: NSObject, URLSessionTaskDelegate {
       visitedCopy.insert(next.absoluteString)
 
       DispatchQueue.main.async {
-        if onHop(next) {
+        switch onHop(next) {
+        case .routed:
           self.session.invalidateAndCancel()
-          return
+        case .stop:
+          self.finish(Result(finalURL: next, hopCount: hops + 1), completion: completion)
+        case .continue:
+          var mutableVisited = visitedCopy
+          self.step(
+            current: next,
+            hops: hops + 1,
+            visited: &mutableVisited,
+            onHop: onHop,
+            completion: completion
+          )
         }
-        var mutableVisited = visitedCopy
-        self.step(
-          current: next,
-          hops: hops + 1,
-          visited: &mutableVisited,
-          onHop: onHop,
-          completion: completion
-        )
       }
     }
     task.resume()

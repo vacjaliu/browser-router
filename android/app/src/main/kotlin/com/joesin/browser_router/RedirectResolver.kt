@@ -10,13 +10,16 @@ import java.net.URL
  * `<meta http-equiv="refresh">`, and simple JS `location.replace` redirects)
  * over plain HTTP before falling back to a WebView.
  *
- * Calls [onHop] on every discovered URL; if [onHop] returns `true` (e.g. a rule
- * already matched and launched the target browser), resolution stops immediately.
+ * Calls [onHop] on every discovered URL so the caller can decide immediately:
+ * - [HopAction.ROUTED]: target browser was launched -> stop immediately.
+ * - [HopAction.STOP]: reached a real destination host -> stop immediately without
+ *   fetching the destination page's HTML.
+ * - [HopAction.CONTINUE]: still on a short-link/redirect host -> follow next hop.
  */
 object RedirectResolver {
     private const val MAX_HOPS = 10
-    private const val TIMEOUT_MS = 6000
-    private const val MAX_HTML_BYTES = 32 * 1024
+    private const val TIMEOUT_MS = 4000
+    private const val MAX_HTML_BYTES = 24 * 1024
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
@@ -33,6 +36,8 @@ object RedirectResolver {
         setOf(RegexOption.IGNORE_CASE),
     )
 
+    enum class HopAction { ROUTED, CONTINUE, STOP }
+
     data class Result(
         val finalUrl: String,
         val routedEarly: Boolean,
@@ -40,7 +45,7 @@ object RedirectResolver {
         val error: String? = null,
     )
 
-    fun resolve(initialUrl: String, onHop: (String) -> Boolean): Result {
+    fun resolve(initialUrl: String, onHop: (String) -> HopAction): Result {
         var current = initialUrl
         var hops = 0
         val visited = HashSet<String>().apply { add(initialUrl) }
@@ -56,8 +61,10 @@ object RedirectResolver {
 
             current = next
             hops++
-            if (onHop(current)) {
-                return Result(current, routedEarly = true, hopCount = hops)
+            when (onHop(current)) {
+                HopAction.ROUTED -> return Result(current, routedEarly = true, hopCount = hops)
+                HopAction.STOP -> return Result(current, routedEarly = false, hopCount = hops)
+                HopAction.CONTINUE -> Unit
             }
         }
         return Result(current, routedEarly = false, hopCount = hops)
@@ -76,13 +83,13 @@ object RedirectResolver {
                 readTimeout = TIMEOUT_MS
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+                setRequestProperty("Connection", "close")
             }
             val code = conn.responseCode
             if (code in 300..399) {
                 val location = conn.getHeaderField("Location")?.trim()
                 if (!location.isNullOrEmpty()) {
-                    val resolved = URL(url, location).toString()
-                    return Step(nextUrl = resolved)
+                    return Step(nextUrl = URL(url, location).toString())
                 }
                 return Step()
             }

@@ -16,39 +16,40 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import java.util.concurrent.Executors
 
 /**
- * Built-in redirect resolver & fallback WebView browser.
+ * Built-in redirect resolver & lazy fallback WebView browser.
  *
- * Resolution pipeline:
- * 1. First probes HTTP 301/302/303/307/308 redirects (and HTML meta-refresh /
- *    simple JS location redirects) via [RedirectResolver] on a background thread.
- *    - If any hop matches a rule for another browser, launches it immediately.
- *    - If resolution finishes on a new URL with no matching rule and
- *      [RuleStore.autoPromptAfterResolve] is enabled, opens [ChooserActivity]
- *      directly with that resolved URL and finishes.
- * 2. Only if HTTP probing did not redirect (e.g. complex JS / login wall) or
- *    auto-prompt is disabled does it load the page in the embedded [WebView],
- *    continuing to watch every navigation against [LinkRouter].
+ * Performance design:
+ * - Does NOT instantiate Android's heavy Chromium [WebView] upfront.
+ * - Immediately probes HTTP 301/302 (and meta-refresh) redirects via [RedirectResolver].
+ * - As soon as a hop leaves the short-link host:
+ *   - If it matches an external browser rule -> launches it immediately and closes.
+ *   - If it matches another "self" rule (chained shorteners) -> keeps following.
+ *   - Otherwise -> stops immediately (without fetching the destination HTML!) and
+ *     opens [ChooserActivity] with the resolved destination URL.
+ * - Only instantiates [WebView] if HTTP probing yielded no redirect or auto-prompt is off.
  */
 class ResolveBrowserActivity : Activity() {
-    private lateinit var webView: WebView
+    private lateinit var contentContainer: FrameLayout
     private lateinit var urlLabel: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var store: RuleStore
     private lateinit var router: LinkRouter
 
+    private var webView: WebView? = null
+    private var currentUrl: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var initialHost: String? = null
     @Volatile private var hasRouted = false
     private var hasPrompted = false
     private var destroyed = false
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = RuleStore(this)
@@ -92,8 +93,8 @@ class ResolveBrowserActivity : Activity() {
             isAllCaps = false
             setTextColor(0xFF2563EB.toInt())
             setOnClickListener {
-                val current = webView.url ?: intent.getStringExtra(EXTRA_URL)
-                if (!current.isNullOrBlank()) openChooser(current)
+                val target = webView?.url ?: currentUrl ?: intent.getStringExtra(EXTRA_URL)
+                if (!target.isNullOrBlank()) openChooser(target)
             }
         }
         topBar.addView(chooseBtn)
@@ -111,7 +112,95 @@ class ResolveBrowserActivity : Activity() {
             isIndeterminate = true
         }
 
-        webView = WebView(this).apply {
+        contentContainer = FrameLayout(this)
+
+        root.addView(topBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+        root.addView(progressBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(3),
+        ))
+        root.addView(contentContainer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f,
+        ))
+        setContentView(root)
+
+        startResolve(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        startResolve(intent)
+    }
+
+    private fun startResolve(intent: Intent) {
+        val url = intent.getStringExtra(EXTRA_URL)
+        if (url.isNullOrBlank()) {
+            finish()
+            return
+        }
+        hasRouted = false
+        hasPrompted = false
+        currentUrl = url
+        initialHost = normalizeHost(Uri.parse(url).host)
+        urlLabel.text = "正在解析 ${initialHost ?: url}…"
+        progressBar.visibility = View.VISIBLE
+        progressBar.isIndeterminate = true
+
+        executor.execute {
+            val result = RedirectResolver.resolve(url) { hopUrl ->
+                if (destroyed) return@resolve RedirectResolver.HopAction.STOP
+                currentUrl = hopUrl
+                runOnUiThread { if (!destroyed) updateUrlLabel(hopUrl) }
+
+                if (router.tryRoute(hopUrl, allowSelf = false)) {
+                    hasRouted = true
+                    runOnUiThread { if (!destroyed) finish() }
+                    return@resolve RedirectResolver.HopAction.ROUTED
+                }
+                // Only keep chasing redirects while still on the initial host or another "self" rule.
+                val hopHost = normalizeHost(Uri.parse(hopUrl).host)
+                val stayInResolver = hopHost == initialHost || router.matchesSelfRule(hopUrl)
+                if (stayInResolver) {
+                    RedirectResolver.HopAction.CONTINUE
+                } else {
+                    RedirectResolver.HopAction.STOP
+                }
+            }
+            if (destroyed || result.routedEarly || hasRouted) return@execute
+
+            runOnUiThread {
+                if (destroyed || hasRouted) return@runOnUiThread
+                val finalUrl = result.finalUrl
+                currentUrl = finalUrl
+                updateUrlLabel(finalUrl)
+                if (tryRouteOnUi(finalUrl)) return@runOnUiThread
+
+                val finalHost = normalizeHost(Uri.parse(finalUrl).host)
+                val redirected = result.hopCount > 0 && finalHost != null && finalHost != initialHost
+                if (redirected && store.autoPromptAfterResolve && !hasPrompted) {
+                    hasPrompted = true
+                    openChooser(finalUrl)
+                    finish()
+                    return@runOnUiThread
+                }
+
+                // Fallback: lazily create WebView for JS-only redirects or in-app browsing.
+                progressBar.isIndeterminate = false
+                ensureWebView().loadUrl(finalUrl)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureWebView(): WebView {
+        webView?.let { return it }
+        val wv = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -141,6 +230,7 @@ class ResolveBrowserActivity : Activity() {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (url != null) {
+                        currentUrl = url
                         updateUrlLabel(url)
                         tryRouteOnUi(url)
                     }
@@ -148,6 +238,7 @@ class ResolveBrowserActivity : Activity() {
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     if (url != null) {
+                        currentUrl = url
                         updateUrlLabel(url)
                         tryRouteOnUi(url)
                     }
@@ -156,91 +247,29 @@ class ResolveBrowserActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     progressBar.visibility = View.GONE
                     val finalUrl = url ?: view?.url ?: return
+                    currentUrl = finalUrl
                     updateUrlLabel(finalUrl)
                     if (tryRouteOnUi(finalUrl)) return
                     maybeAutoPrompt(finalUrl)
                 }
             }
         }
-
-        root.addView(topBar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ))
-        root.addView(progressBar, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(3),
-        ))
-        root.addView(webView, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f,
-        ))
-        setContentView(root)
-
-        startResolve(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        startResolve(intent)
-    }
-
-    private fun startResolve(intent: Intent) {
-        val url = intent.getStringExtra(EXTRA_URL)
-        if (url.isNullOrBlank()) {
-            finish()
-            return
-        }
-        hasRouted = false
-        hasPrompted = false
-        initialHost = normalizeHost(Uri.parse(url).host)
-        urlLabel.text = "正在解析 ${initialHost ?: url}…"
-        progressBar.visibility = View.VISIBLE
-        progressBar.isIndeterminate = true
-
-        executor.execute {
-            val result = RedirectResolver.resolve(url) { hopUrl ->
-                if (destroyed) return@resolve true
-                runOnUiThread { if (!destroyed) updateUrlLabel(hopUrl) }
-                if (router.tryRoute(hopUrl, allowSelf = false)) {
-                    hasRouted = true
-                    runOnUiThread {
-                        if (!destroyed) finish()
-                    }
-                    return@resolve true
-                }
-                false
-            }
-            if (destroyed || result.routedEarly || hasRouted) return@execute
-
-            runOnUiThread {
-                if (destroyed || hasRouted) return@runOnUiThread
-                val finalUrl = result.finalUrl
-                updateUrlLabel(finalUrl)
-                if (tryRouteOnUi(finalUrl)) return@runOnUiThread
-
-                val finalHost = normalizeHost(Uri.parse(finalUrl).host)
-                val redirected = result.hopCount > 0 && finalHost != null && finalHost != initialHost
-                if (redirected && store.autoPromptAfterResolve && !hasPrompted) {
-                    hasPrompted = true
-                    openChooser(finalUrl)
-                    finish()
-                    return@runOnUiThread
-                }
-
-                // Fallback: render in WebView (handles JS-only redirects or in-app browsing).
-                progressBar.isIndeterminate = false
-                webView.loadUrl(finalUrl)
-            }
-        }
+        contentContainer.addView(
+            wv,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        webView = wv
+        return wv
     }
 
     private fun handleNavigation(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase() ?: return false
         val url = uri.toString()
         if (scheme == "http" || scheme == "https") {
+            currentUrl = url
             updateUrlLabel(url)
             return tryRouteOnUi(url)
         }
@@ -254,7 +283,7 @@ class ResolveBrowserActivity : Activity() {
                 (fallback.startsWith("http://", true) || fallback.startsWith("https://", true))
             ) {
                 if (!tryRouteOnUi(fallback)) {
-                    webView.loadUrl(fallback)
+                    ensureWebView().loadUrl(fallback)
                 }
             }
             return true
@@ -266,7 +295,7 @@ class ResolveBrowserActivity : Activity() {
         if (hasRouted) return true
         if (router.tryRoute(url, allowSelf = false)) {
             hasRouted = true
-            webView.stopLoading()
+            webView?.stopLoading()
             finish()
             return true
         }
@@ -303,8 +332,9 @@ class ResolveBrowserActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) {
-            webView.goBack()
+        val wv = webView
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
         } else {
             @Suppress("DEPRECATION")
             super.onBackPressed()
@@ -314,10 +344,9 @@ class ResolveBrowserActivity : Activity() {
     override fun onDestroy() {
         destroyed = true
         executor.shutdownNow()
-        if (::webView.isInitialized) {
-            webView.stopLoading()
-            webView.destroy()
-        }
+        webView?.stopLoading()
+        webView?.destroy()
+        webView = null
         super.onDestroy()
     }
 

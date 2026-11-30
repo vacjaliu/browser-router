@@ -26,4 +26,10 @@ enum LinkRouter {
     }
     return .openExternal(target)
   }
+
+  static func matchesSelfRule(for url: URL) -> Bool {
+    guard let rule = RuleStore.shared.match(url),
+          let id = rule["browserId"] as? String else { return false }
+    return BrowserCatalog.isBuiltin(id)
+  }
 }

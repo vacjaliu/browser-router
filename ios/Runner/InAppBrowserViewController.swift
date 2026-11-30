@@ -121,9 +121,12 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
     resolver.resolve(
       initialURL: url,
       onHop: { [weak self] hopURL in
-        guard let self = self else { return true }
+        guard let self = self else { return .stop }
         self.addressField.text = hopURL.absoluteString
-        return self.tryRoute(hopURL)
+        if self.tryRoute(hopURL) { return .routed }
+        let hopHost = InAppBrowserViewController.normalizeHost(hopURL.host)
+        let stay = hopHost == self.initialHost || LinkRouter.matchesSelfRule(for: hopURL)
+        return stay ? .continue : .stop
       },
       completion: { [weak self] result in
         guard let self = self, !self.hasRouted else { return }

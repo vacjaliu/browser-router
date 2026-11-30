@@ -27,4 +27,10 @@ class LinkRouter(
         if (!allowSelf && target == RuleStore.SELF_BROWSER_ID) return false
         return resolver.isInstalled(target) && resolver.open(url, target)
     }
+
+    /** Returns `true` if [url] matches a rule targeting the built-in resolver itself. */
+    fun matchesSelfRule(url: String): Boolean {
+        val rule = store.match(url) ?: return false
+        return rule.optString("browserId") == RuleStore.SELF_BROWSER_ID
+    }
 }
