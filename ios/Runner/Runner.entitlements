@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Default-browser entitlement. Apple must grant it to your team first (see README).
+	     Wire this file up with CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements
+	     only after it has been granted, otherwise signing will fail. See README. -->
+	<key>com.apple.developer.web-browser</key>
+	<true/>
+</dict>
+</plist>

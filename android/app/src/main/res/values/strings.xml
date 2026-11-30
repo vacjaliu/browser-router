@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Browser Router</string>
+    <string name="share_label">用浏览器打开…</string>
+    <string name="no_link_found">没有找到可打开的链接</string>
+</resources>
