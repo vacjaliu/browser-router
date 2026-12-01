@@ -52,6 +52,11 @@ class ResolveBrowserActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Never re-trigger a redirect if the system relaunches this task from Recents.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finishAndClean()
+            return
+        }
         store = RuleStore(this)
         router = LinkRouter(store, BrowserResolver(this))
 
@@ -103,7 +108,7 @@ class ResolveBrowserActivity : Activity() {
             text = "关闭"
             isAllCaps = false
             setTextColor(0xFF64748B.toInt())
-            setOnClickListener { finish() }
+            setOnClickListener { finishAndClean() }
         }
         topBar.addView(closeBtn)
 
@@ -139,9 +144,15 @@ class ResolveBrowserActivity : Activity() {
     }
 
     private fun startResolve(intent: Intent) {
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finishAndClean()
+            return
+        }
         val url = intent.getStringExtra(EXTRA_URL)
+        // Consume the extra immediately so a future restoration cannot replay it.
+        intent.removeExtra(EXTRA_URL)
         if (url.isNullOrBlank()) {
-            finish()
+            finishAndClean()
             return
         }
         hasRouted = false
@@ -160,7 +171,7 @@ class ResolveBrowserActivity : Activity() {
 
                 if (router.tryRoute(hopUrl, allowSelf = false)) {
                     hasRouted = true
-                    runOnUiThread { if (!destroyed) finish() }
+                    runOnUiThread { if (!destroyed) finishAndClean() }
                     return@resolve RedirectResolver.HopAction.ROUTED
                 }
                 // Only keep chasing redirects while still on the initial host or another "self" rule.
@@ -186,13 +197,13 @@ class ResolveBrowserActivity : Activity() {
                 if (redirected) {
                     if (router.tryRouteFallback(finalUrl)) {
                         hasRouted = true
-                        finish()
+                        finishAndClean()
                         return@runOnUiThread
                     }
                     if (store.autoPromptAfterResolve && !hasPrompted) {
                         hasPrompted = true
                         openChooser(finalUrl)
-                        finish()
+                        finishAndClean()
                         return@runOnUiThread
                     }
                 }
@@ -302,8 +313,7 @@ class ResolveBrowserActivity : Activity() {
         if (hasRouted) return true
         if (router.tryRoute(url, allowSelf = false)) {
             hasRouted = true
-            webView?.stopLoading()
-            finish()
+            finishAndClean()
             return true
         }
         return false
@@ -316,15 +326,27 @@ class ResolveBrowserActivity : Activity() {
         if (initialHost != null && currentHost != initialHost) {
             if (router.tryRouteFallback(url)) {
                 hasRouted = true
-                webView?.stopLoading()
-                finish()
+                finishAndClean()
                 return
             }
             if (store.autoPromptAfterResolve) {
                 hasPrompted = true
                 openChooser(url)
+                finishAndClean()
             }
         }
+    }
+
+    /** Clears WebView state & intent payload and removes this resolver task from Recents. */
+    private fun finishAndClean() {
+        intent?.removeExtra(EXTRA_URL)
+        currentUrl = null
+        webView?.apply {
+            stopLoading()
+            loadUrl("about:blank")
+            clearHistory()
+        }
+        finishAndRemoveTask()
     }
 
     private fun openChooser(url: String) {

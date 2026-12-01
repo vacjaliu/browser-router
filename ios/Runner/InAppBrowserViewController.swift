@@ -184,6 +184,7 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
     }
     hasRouted = true
     webView.stopLoading()
+    webView.loadHTMLString("", baseURL: nil)
     UIApplication.shared.open(target, options: [:]) { [weak self] ok in
       if ok {
         self?.dismiss(animated: false)
@@ -201,6 +202,7 @@ final class InAppBrowserViewController: UIViewController, WKNavigationDelegate, 
     }
     hasRouted = true
     webView.stopLoading()
+    webView.loadHTMLString("", baseURL: nil)
     UIApplication.shared.open(target, options: [:]) { [weak self] ok in
       if ok {
         self?.dismiss(animated: false)

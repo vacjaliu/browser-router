@@ -83,7 +83,10 @@
         <activity
             android:name=".ResolveBrowserActivity"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.joesin.browser_router.resolver"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|uiMode"
             android:hardwareAccelerated="true" />
