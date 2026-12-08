@@ -123,6 +123,7 @@ class SettingsTab extends StatelessWidget {
       children: [
         DefaultBrowserCard(
           isIOS: isIOS,
+          isMacOS: info?.isMacOS ?? false,
           isDefault: info?.isDefaultBrowser,
           onOpenSettings: state.gateway.openDefaultBrowserSettings,
         ),
@@ -263,7 +264,7 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 20),
         Center(
           child: Text(
-            'Browser Router 1.0.0',
+            'Browser Router 1.1.0',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
             ),

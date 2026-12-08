@@ -15,7 +15,10 @@ class BrowsersTab extends StatelessWidget {
   Future<void> _editCustom(BuildContext context, [CustomBrowser? existing]) async {
     final result = await showDialog<CustomBrowser>(
       context: context,
-      builder: (_) => CustomBrowserDialog(existing: existing),
+      builder: (_) => CustomBrowserDialog(
+        existing: existing,
+        isMacOS: state.info?.isMacOS ?? false,
+      ),
     );
     if (result == null) return;
     final list = [...state.customBrowsers];
@@ -32,6 +35,8 @@ class BrowsersTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isIOS = state.info?.isIOS ?? false;
+    final isMacOS = state.info?.isMacOS ?? false;
+    final supportsCustom = state.info?.supportsCustomBrowsers ?? isIOS;
     final detected = state.browsers.where((b) => !b.isCustom).toList();
 
     return RefreshIndicator(
@@ -43,7 +48,9 @@ class BrowsersTab extends StatelessWidget {
             title: isIOS ? '检测到的浏览器' : '已安装的浏览器',
             subtitle: isIOS
                 ? 'iOS 通过 URL Scheme 探测常见浏览器，未列出的可在下方手动添加'
-                : '安装新浏览器后下拉刷新即可显示',
+                : isMacOS
+                    ? '自动发现系统已安装浏览器及常见指纹浏览器，未列出或需指定配置可在下方添加'
+                    : '安装新浏览器后下拉刷新即可显示',
             trailing: StatusPill(label: '${detected.length} 个'),
           ),
           if (detected.isEmpty)
@@ -67,12 +74,14 @@ class BrowsersTab extends StatelessWidget {
                 ],
               ),
             ),
-          if (isIOS) ...[
+          if (supportsCustom) ...[
             const SizedBox(height: 24),
             SectionHeader(
-              title: '自定义浏览器',
-              subtitle: '通过 URL 模板唤起任意 App（如 quark://{url}），'
-                  '支持 {url}、{url_encoded}、{url_noscheme}',
+              title: isMacOS ? '自定义 / 指纹浏览器' : '自定义浏览器',
+              subtitle: isMacOS
+                  ? '支持 .app 路径（如 /Applications/AdsPower Global.app）、URL Scheme 或含 {url} 的命令/脚本（如指定 Chrome Profile 或指纹浏览器环境）'
+                  : '通过 URL 模板唤起任意 App（如 quark://{url}），'
+                      '支持 {url}、{url_encoded}、{url_noscheme}',
               trailing: TextButton.icon(
                 onPressed: () => _editCustom(context),
                 icon: const Icon(Icons.add_rounded, size: 18),

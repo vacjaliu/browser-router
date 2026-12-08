@@ -8,11 +8,13 @@ class DefaultBrowserCard extends StatelessWidget {
   const DefaultBrowserCard({
     super.key,
     required this.isIOS,
+    this.isMacOS = false,
     required this.isDefault,
     required this.onOpenSettings,
   });
 
   final bool isIOS;
+  final bool isMacOS;
   final bool? isDefault;
   final VoidCallback onOpenSettings;
 
@@ -71,7 +73,9 @@ class DefaultBrowserCard extends StatelessWidget {
             isIOS
                 ? '前往 设置 › App › 默认 App › 浏览器 App，选择 Browser Router。'
                     '（需要应用获得 Apple 默认浏览器授权，详见 README）'
-                : '设为默认浏览器后，从微信、X 等应用点开的链接都会先交给 Browser Router。',
+                : isMacOS
+                    ? '设为默认浏览器后，从微信、Slack、飞书、X 等桌面应用点开的链接都会先交给 Browser Router。'
+                    : '设为默认浏览器后，从微信、X 等应用点开的链接都会先交给 Browser Router。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.45,

@@ -1,6 +1,6 @@
 # Browser Router
 
-跨平台（Android / iOS）的默认浏览器路由工具。
+跨平台（Android / iOS / macOS）的默认浏览器路由工具。
 
 把 **Browser Router** 设为系统默认浏览器后，从微信、X 或其他应用点击链接时：
 1. **命中域名规则**：原生层零延迟直接拉起对应浏览器打开。
@@ -89,6 +89,14 @@ flutter test
 flutter build apk --release
 ```
 安装后在 App 内「设置」→「设为默认浏览器」即可生效。
+
+### macOS（Apple Silicon arm64 / Universal）
+```bash
+flutter config --enable-macos-desktop
+flutter build macos --release
+```
+- 将编译产物 `build/macos/Build/Products/Release/Browser Router.app` 拖入 `/Applications`，在 App 内「设置」→「设为默认浏览器」即可接管所有外部链接。
+- 自动探测系统浏览器及常见指纹浏览器（AdsPower、BitBrowser、Hubstudio、MoreLogin、Dolphin、GoLogin、Octo 等），并支持在「浏览器」页添加自定义 `.app` 路径、URL Scheme 或含 `{url}` 的终端命令/脚本（例如指定 Chrome Profile 或调用指纹浏览器本地 API）。
 
 ### iOS
 ```bash

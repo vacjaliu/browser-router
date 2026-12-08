@@ -131,6 +131,7 @@ class PlatformInfo {
   final bool supportsCustomBrowsers;
 
   bool get isIOS => platform == 'ios';
+  bool get isMacOS => platform == 'macos';
 }
 
 String newId() => DateTime.now().microsecondsSinceEpoch.toRadixString(36);
