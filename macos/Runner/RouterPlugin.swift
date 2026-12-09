@@ -11,6 +11,7 @@ final class RouterPlugin: NSObject, FlutterPlugin {
   private let channel: FlutterMethodChannel
   private var pendingUrl: String?
   private var dartReady = false
+  private var windowShownForChooser = false
   private var activeResolvers: [RedirectResolver] = []
 
   init(channel: FlutterMethodChannel) {
@@ -37,7 +38,11 @@ final class RouterPlugin: NSObject, FlutterPlugin {
       }
       if BrowserResolver.shared.isAvailable(id) {
         BrowserResolver.shared.open(url: url, with: id) { ok in
-          if !ok { self.showChooser(url) }
+          if ok {
+            self.hideWindowAfterRoute()
+          } else {
+            self.showChooser(url)
+          }
         }
         return
       }
@@ -46,7 +51,11 @@ final class RouterPlugin: NSObject, FlutterPlugin {
     if let fallback = RuleStore.shared.fallbackBrowserId,
        BrowserResolver.shared.isAvailable(fallback) {
       BrowserResolver.shared.open(url: url, with: fallback) { ok in
-        if !ok { self.showChooser(url) }
+        if ok {
+          self.hideWindowAfterRoute()
+        } else {
+          self.showChooser(url)
+        }
       }
       return
     }
@@ -70,7 +79,11 @@ final class RouterPlugin: NSObject, FlutterPlugin {
           }
           if BrowserResolver.shared.isAvailable(id) {
             BrowserResolver.shared.open(url: hopURL, with: id) { ok in
-              if !ok { self.showChooser(hopURL) }
+              if ok {
+                self.hideWindowAfterRoute()
+              } else {
+                self.showChooser(hopURL)
+              }
             }
             self.removeResolver(resolver)
             return .routed
@@ -86,7 +99,11 @@ final class RouterPlugin: NSObject, FlutterPlugin {
         if let fallback = RuleStore.shared.fallbackBrowserId,
            BrowserResolver.shared.isAvailable(fallback) {
           BrowserResolver.shared.open(url: finalURL, with: fallback) { ok in
-            if !ok { self.showChooser(finalURL) }
+            if ok {
+              self.hideWindowAfterRoute()
+            } else {
+              self.showChooser(finalURL)
+            }
           }
           return
         }
@@ -120,9 +137,20 @@ final class RouterPlugin: NSObject, FlutterPlugin {
     return h
   }
 
+  private func hideWindowAfterRoute() {
+    DispatchQueue.main.async {
+      for win in NSApp.windows {
+        win.orderOut(nil)
+      }
+    }
+  }
+
   private func showChooser(_ url: URL) {
     pendingUrl = url.absoluteString
     DispatchQueue.main.async {
+      let launchedByURL = (NSApp.delegate as? AppDelegate)?.launchedByURL ?? false
+      let wasUserWindow = !launchedByURL && NSApp.windows.contains { $0.isVisible }
+      self.windowShownForChooser = !wasUserWindow
       NSApp.activate(ignoringOtherApps: true)
       if let win = NSApp.windows.first {
         win.makeKeyAndOrderFront(nil)
@@ -192,6 +220,10 @@ final class RouterPlugin: NSObject, FlutterPlugin {
       result(true)
     case "close":
       pendingUrl = nil
+      if windowShownForChooser {
+        windowShownForChooser = false
+        hideWindowAfterRoute()
+      }
       result(true)
     default:
       result(FlutterMethodNotImplemented)
